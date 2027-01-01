@@ -70,12 +70,12 @@ const toast=(t,f)=>{$('toast').textContent=t;$('toast').hidden=false;$('toast').
 async function boot(){
  idb=await open();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
  let code=norm((/[#&]k=([^&]+)/.exec(location.hash)||[])[1]||'')||await kv.get('code'),msg='',skey='';
- if(ios&&!app){if(!code)code=split(await askCode())[0];try{await unlock(code,await bin(await latest()))}catch(e){gate('This link did not open','<p>Check your connection, then open the full link again.</p>');return}install(code);return}
+ if(ios&&!app){if(!code)[code,skey]=split(await askCode());try{await unlock(code,await bin(await latest()))}catch(e){gate('This link did not open','<p>Check your connection, then open the full link again.</p>');return}install(skey?code+'.'+skey:code);return}
  for(const[k,v]of await all('docs'))mem.set(k,v);for(const[k,b]of await all('photos'))pics.set(k,URL.createObjectURL(b));
  const have=await kv.get('ver');let now=null;if(!have){try{now=await latest()}catch{gate('You are offline','<p>Connect once to finish setting up, then open the app again. After that it works offline.</p>');return}}
  for(;;){if(!code)[code,skey]=split(await askCode(msg));let buf;try{buf=await bin(have||now)}catch{try{buf=await bin(await latest())}catch{gate('Could not load','<p>Check your connection, then open the app again. Your saved data is still on this phone.</p>');return}}
   try{const p=await unlock(code,buf);await kv.set('code',code);if(skey)await kv.set('key',skey);await use(p);break}catch(e){if(e&&e.name!=='OperationError'){console.error(e);gate('Something went wrong','<p>Close the app and open it again. Your saved data is still on this phone.</p>');return}msg='That code did not work. Check it and try again.';code=''}}
- $('gate').hidden=true;navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{});LD.go('life');
+ await firstSync();$('gate').hidden=true;navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{});LD.go('life');
  kv.get('backup').then(async b=>{const s=await kv.get('since')||(await kv.set('since',Date.now()),Date.now());if(Date.now()-(b||s)>14*864e5)toast('Time to save a backup. Tap to open it.',LD.sheet)});
  check();sync()}
 async function check(){try{const v=await latest();if(v===pack.ver)return;const p=await unlock(await kv.get('code'),await bin(v));await use(p);toast('Your app has an update. Tap to load it.',()=>LD.go(cur))}catch{}}
@@ -108,8 +108,15 @@ async function sync(tries=0){if(!pack||!pack.repo||!(await kv.get('key')))return
  if(retry){await new Promise(r=>setTimeout(r,500+Math.random()*1500));return sync(tries+1)}
  running=false;syncUI();if(again){again=false;return sync()}tick=setTimeout(()=>{if(!document.hidden)sync()},20000)}
 async function syncUI(){const k=await kv.get('key');$('s-sync').hidden=!pack?.repo;$('s-kf').hidden=!!k&&!/key/.test(sy.er);$('s-sy').textContent=!k?'Off. What you log stays on this device.':sy.er||(sy.at?'On. Last synced '+new Date(sy.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'.':'Syncing…')}
-$('s-kgo').onclick=async()=>{const v=$('s-key').value.trim();if(!/^(github_pat_|ghp_)\w{20,}$/.test(v)){$('s-m').textContent='That does not look like a sync key. It starts with github_pat_.';return}
- const old=await kv.get('key');$('s-m').textContent='Checking…';await kv.set('key',v);try{const r=await fetch('https://api.github.com/repos/'+pack.repo,{cache:'no-store',headers:{Authorization:'Bearer '+v}});if(!r.ok)throw 0;$('s-key').value='';$('s-m').textContent='Syncing is on.';shas={};sync()}catch{await kv.set('key',old);$('s-m').textContent='That key cannot open your sync storage. Check that it has access to it.'}};
+async function tryKey(v){if(!/^(github_pat_|ghp_)\w{20,}$/.test(v))return'That does not look like a sync key. It starts with github_pat_.';
+ try{const r=await fetch('https://api.github.com/repos/'+pack.repo,{cache:'no-store',headers:{Authorization:'Bearer '+v}});if(!r.ok)return'That key cannot open your sync storage. Check that it has access to life-sync.'}catch{return'Could not check the key. Check your connection and try again.'}
+ await kv.set('key',v);shas={};return''}
+$('s-kgo').onclick=async()=>{$('s-m').textContent='Checking…';const er=await tryKey($('s-key').value.trim());$('s-m').textContent=er||'Syncing is on.';if(!er){$('s-key').value='';sync()}};
+/* first time on a device: bring the saved data in before any page can write its own blanks */
+async function firstSync(){if(!pack.repo||await kv.get('synced'))return;
+ for(;;){if(!(await kv.get('key')))await new Promise(ok=>{gate('Paste your sync key','<p>This brings in your saved data and keeps your devices matching. You only do it once on this device.</p><form><input id="sk" aria-label="Sync key" placeholder="Sync key" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><p class="er" role="alert"></p><button>Bring in my data</button></form>');document.querySelector('#g-b form').onsubmit=async e=>{e.preventDefault();const t=document.querySelector('.er');t.textContent='Checking…';const er=await tryKey($('sk').value.trim());t.textContent=er;if(!er)ok()}});
+  gate('Bringing in your data','<p role="status">This takes a few seconds.</p>');await sync();if(!sy.er){await kv.set('synced',1);return}
+  await new Promise(ok=>{gate('Your data did not come in','<p class="er" id="fe"></p><button id="fr">Try again</button><button class="q" id="fk">Use a different sync key</button>');$('fe').textContent=sy.er;$('fr').onclick=ok;$('fk').onclick=async()=>{await kv.set('key','');ok()}})}}
 /* backup */
 $('s-x').onclick=()=>$('set').close();
 $('s-code').onclick=async()=>{const c=await full();$('s-m').textContent=await copyCode(c)?'Code copied.':c};
