@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Life</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Life"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="theme-color" content="#0d1436">
+<link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}html,body{height:100%;margin:0;background:#0d1436;color:#fff;font:17px/1.5 system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none}
+#stage iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#0d1436}#stage iframe.wait{visibility:hidden}
+#gate{position:fixed;inset:0;overflow:auto;display:grid;place-items:center;padding:24px}#gate>div{width:min(420px,100%)}
+h1{font-size:34px;line-height:1.1;margin:18px 0 8px}p{margin:8px 0;color:#dfe4f7}ol{padding-left:22px;margin:16px 0}li{margin:10px 0}img{width:84px;height:84px;border-radius:20px;display:block}
+button,input{font:inherit;min-height:50px;border-radius:14px;border:0;width:100%}button{background:#fff;color:#0d1436;font-weight:600;margin-top:12px;cursor:pointer}button.q{background:#ffffff1f;color:#fff}input{padding:0 16px;background:#ffffff1f;color:#fff;margin-top:14px;font-size:18px}input::placeholder{color:#ffffffb3}
+:focus-visible{outline:3px solid #b4f0a4;outline-offset:2px}.er{color:#ffb4a8;min-height:1.5em}
+dialog{border:0;border-radius:24px;padding:22px;width:min(420px,calc(100vw - 32px));background:#18214a;color:#fff}dialog::backdrop{background:#050a1eb3}dialog h2{margin:0 0 4px;font-size:24px}dialog small{display:block;color:#c9d1f0;font-size:14px;margin-top:6px}
+#toast{position:fixed;left:16px;right:16px;bottom:24px;margin:auto;max-width:420px;width:auto;box-shadow:0 12px 30px #0008;z-index:9}
+</style></head><body>
+<div id="stage"></div>
+<main id="gate" hidden><div><img src="icon.png" alt=""><h1 id="g-h"></h1><div id="g-b"></div></div></main>
+<dialog id="set" aria-labelledby="s-h"><h2 id="s-h">App settings</h2><p id="s-t"></p><button id="s-back">Save a backup</button><small>Keep it in Files or iCloud Drive. It holds everything you logged, so keep it private.</small><button class="q" id="s-rest">Restore a backup</button><input type="file" id="s-file" accept=".json,application/json" hidden><div id="s-sync"><p><b>Sync</b><br><span id="s-sy"></span></p><div id="s-kf"><input id="s-key" aria-label="Sync key" placeholder="Paste your sync key" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><button class="q" id="s-kgo">Turn on syncing</button></div></div><button class="q" id="s-code">Copy my app code</button><button class="q" id="s-x">Close</button><small id="s-m" role="status"></small></dialog>
+<button id="toast" hidden></button>
+<script>
+'use strict';
+const $=i=>document.getElementById(i),B64=u=>btoa(String.fromCharCode(...u));
+const ID={LrogN82iZDsKSbRqazQFYh:'life',PPeSum5tqx2KB6E718V5kM:'workout',XYZ5gUWNJsQLmDBWbbn1sR:'health','1DWMXRysfdBJJqGjv6Mk8c':'money',SzMC3y6q7Bs5ZafTiyw6oL:'school',Xt9HvRNCk8yv6KTJ2tnhT2:'church',W3ZFpEgq2QDbqqyw1NvfpD:'books','6GxkJGYfjyusCrYumSLHup':'colors'};
+const names={life:'Life',health:'Health',school:'School',money:'Money',workout:'Workout',books:'Books',church:'Church'};
+/* storage on this phone */
+let idb;const open=()=>new Promise((ok,no)=>{const r=indexedDB.open('life',1);r.onupgradeneeded=()=>{for(const s of['docs','kv','photos'])r.result.createObjectStore(s)};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=(s,mode,f)=>new Promise((ok,no)=>{const go=()=>{const t=idb.transaction(s,mode),q=f(t);t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)};try{go()}catch(e){open().then(d=>{idb=d;go()}).catch(no)}});
+const kv={get:k=>tx('kv','readonly',t=>t.objectStore('kv').get(k)),set:(k,v)=>tx('kv','readwrite',t=>{t.objectStore('kv').put(v,k)})};
+const all=async s=>{const[k,v]=await Promise.all([tx(s,'readonly',t=>t.objectStore(s).getAllKeys()),tx(s,'readonly',t=>t.objectStore(s).getAll())]);return k.map((x,i)=>[x,v[i]])};
+const mem=new Map(),pics=new Map(),ears=new Set(),urls={};let pack=null,cur=null,day='';
+const put=l=>tx('docs','readwrite',t=>{const s=t.objectStore('docs');l.forEach(([k,v])=>s.put(v,k))});
+/* two windows open on the same device */
+const tabs=self.BroadcastChannel?new BroadcastChannel('life'):null;if(tabs)tabs.onmessage=async e=>{for(const k of e.data){const v=await tx('docs','readonly',t=>t.objectStore('docs').get(k));if(v){mem.set(k,v);const i=k.indexOf('|');tell(k.slice(0,i),k.slice(i+1))}}};
+const tell=(pg,p)=>ears.forEach(e=>{if(e.pg===pg||pg==='*')try{e.f(p)}catch{}});
+const q=[];let busy=null;const pump=()=>{while(!busy&&q.length){const j=q.shift();if(j.dead)continue;try{if(!j.w.frameElement)continue}catch{continue}busy=j;j.t=setTimeout(()=>free(j),6000);j.run()}},free=j=>{j.dead=true;clearTimeout(j.t);if(busy===j){busy=null;setTimeout(pump,30)}};
+window.LD={names,pageOf:s=>ID[(/claude\.ai\/artifact\/([A-Za-z0-9]+)/.exec(s)||[])[1]]||null,url:p=>urls[p],
+ read:(pg,p)=>mem.get(pg+'|'+p)?.j??null,
+ list(pg,c){const k=pg+'|'+c+'/',o=[];for(const[a,v]of mem)if(v.j!=null&&a.startsWith(k)&&!a.slice(k.length).includes('/'))o.push([a.slice(pg.length+1),v.j]);return o.sort((a,b)=>a[0]<b[0]?-1:1)},
+ async write(pg,p,js){const k=pg+'|'+p,was=mem.get(k);if((was?.j??null)===js)return;const rec={...was,j:js,a:Date.now()};mem.set(k,rec);tell(pg,p);
+  try{await put([[k,rec]])}catch(e){if(mem.get(k)===rec){was?mem.set(k,was):mem.delete(k);tell(pg,p)}throw e}tabs?.postMessage([k]);soon()},
+ listen(pg,f){const e={pg,f};ears.add(e);return()=>ears.delete(e)},
+ queue(w,run){const j={w,run};q.push(j);setTimeout(pump,0);return()=>free(j)},
+ async addPhoto(b){const id=crypto.randomUUID();await tx('photos','readwrite',t=>{t.objectStore('photos').put(b,id)});pics.set(id,URL.createObjectURL(b));soon();return{id}},
+ async dropPhoto(id){await tx('photos','readwrite',t=>{t.objectStore('photos').delete(id)});URL.revokeObjectURL(pics.get(id));pics.delete(id);soon()},
+ photo:id=>pics.get(id),
+ go(pg,hash=''){const old=[...$('stage').children],f=document.createElement('iframe');q.length=0;if(busy)free(busy);f.__page=pg;f.title=names[pg];f.className='wait';f.src=urls[pg]+(hash?'#'+hash:'');cur=pg;day=new Date().toDateString();
+  const on=()=>{f.className='';old.forEach(o=>o.remove())};f.onload=on;setTimeout(on,4000);$('stage').append(f)},
+ sheet(){kv.get('backup').then(b=>{$('s-t').textContent=(b?'Last backup: '+new Date(b).toLocaleDateString()+'.':'No backup yet.')+'';$('s-m').textContent='';syncUI();$('set').showModal()})}};
+/* the locked file */
+const norm=c=>c.toLowerCase().replace(/[^a-z0-9]/g,'');
+/* an app code can carry the sync key after a dot, so a second device needs one paste */
+const split=t=>{t=t.trim().replace(/^.*#k=/,'');const i=t.indexOf('.');return i<0?[norm(t),'']:[norm(t.slice(0,i)),t.slice(i+1).trim()]},full=async()=>{const c=await kv.get('code'),k=await kv.get('key');return k?c+'.'+k:c};
+const keyOf=async code=>crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode('life:'+norm(code))),'AES-GCM',false,['encrypt','decrypt']);
+const lock=async(k,u)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),c=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,u)),o=new Uint8Array(12+c.length);o.set(iv);o.set(c,12);return o},unlk=(k,u)=>crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},k,u.slice(12));
+const zip=async t=>new Uint8Array(await new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()),unzip=b=>new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+async function unlock(code,buf){return JSON.parse(await unzip(await unlk(await keyOf(code),new Uint8Array(buf))));}
+async function use(p){pack=p;for(const n in p.pages)urls[n]=URL.createObjectURL(new Blob([p.pages[n]],{type:'text/html;charset=utf-8'}));
+ const seen=new Set(await kv.get('seen')||[]),add=[];for(const pg in p.seed)for(const path in p.seed[pg]){const k=pg+'|'+path;if(seen.has(k))continue;seen.add(k);if(!mem.has(k)){const j=JSON.stringify(p.seed[pg][path]);add.push([k,{j,a:1,b:j}])}}
+ if(add.length||!(await kv.get('seen')))await tx(['docs','kv'],'readwrite',t=>{add.forEach(([k,v])=>t.objectStore('docs').put(v,k));t.objectStore('kv').put([...seen],'seen')});
+ add.forEach(([k,v])=>mem.set(k,v));if(add.length)tell('*','*');await kv.set('ver',p.ver)}
+const bin=async v=>{const r=await fetch('data.bin?v='+v);if(!r.ok)throw Error('download');return r.arrayBuffer()};
+const latest=async()=>{const r=await fetch('ver.json',{cache:'no-store'});if(!r.ok)throw Error('download');return(await r.json()).v};
+/* screens */
+const gate=(h,html)=>{$('gate').hidden=false;$('g-h').textContent=h;$('g-b').innerHTML=html};
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent),app=navigator.standalone===true||matchMedia('(display-mode:standalone)').matches;
+const copyCode=async c=>{try{await navigator.clipboard.writeText(c);return true}catch{return false}};
+function askCode(msg=''){return new Promise(ok=>{gate('Enter your app code','<p>You only do this once on this device.</p><form><input id="code" aria-label="App code" placeholder="App code" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><p class="er" role="alert"></p><button>Open my dashboard</button></form>');document.querySelector('.er').textContent=msg;document.querySelector('#g-b form').onsubmit=e=>{e.preventDefault();const[c,k]=split($('code').value);if(c)ok(k?c+'.'+k:c)}})}
+function install(code){gate('Put Life on your Home Screen','<ol><li>Tap the button below to copy your app code.</li><li>Tap Share in Safari, then <b>Add to Home Screen</b>.</li><li>Open <b>Life</b> from your Home Screen. If it asks for the code, paste it once.</li></ol><button id="cc">Copy my app code</button><p class="er" role="status"></p>');$('cc').onclick=async()=>{const k=await copyCode(code);$('cc').textContent=k?'Code copied':code}}
+const toast=(t,f)=>{$('toast').textContent=t;$('toast').hidden=false;$('toast').onclick=()=>{$('toast').hidden=true;f&&f()}};
+async function boot(){
+ idb=await open();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+ let code=norm((/[#&]k=([^&]+)/.exec(location.hash)||[])[1]||'')||await kv.get('code'),msg='',skey='';
+ if(ios&&!app){if(!code)code=split(await askCode())[0];try{await unlock(code,await bin(await latest()))}catch(e){gate('This link did not open','<p>Check your connection, then open the full link again.</p>');return}install(code);return}
+ for(const[k,v]of await all('docs'))mem.set(k,v);for(const[k,b]of await all('photos'))pics.set(k,URL.createObjectURL(b));
+ const have=await kv.get('ver');let now=null;if(!have){try{now=await latest()}catch{gate('You are offline','<p>Connect once to finish setting up, then open the app again. After that it works offline.</p>');return}}
+ for(;;){if(!code)[code,skey]=split(await askCode(msg));let buf;try{buf=await bin(have||now)}catch{try{buf=await bin(await latest())}catch{gate('Could not load','<p>Check your connection, then open the app again. Your saved data is still on this phone.</p>');return}}
+  try{const p=await unlock(code,buf);await kv.set('code',code);if(skey)await kv.set('key',skey);await use(p);break}catch(e){if(e&&e.name!=='OperationError'){console.error(e);gate('Something went wrong','<p>Close the app and open it again. Your saved data is still on this phone.</p>');return}msg='That code did not work. Check it and try again.';code=''}}
+ $('gate').hidden=true;navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{});LD.go('life');
+ kv.get('backup').then(async b=>{const s=await kv.get('since')||(await kv.set('since',Date.now()),Date.now());if(Date.now()-(b||s)>14*864e5)toast('Time to save a backup. Tap to open it.',LD.sheet)});
+ check();sync()}
+async function check(){try{const v=await latest();if(v===pack.ver)return;const p=await unlock(await kv.get('code'),await bin(v));await use(p);toast('Your app has an update. Tap to load it.',()=>LD.go(cur))}catch{}}
+document.addEventListener('visibilitychange',()=>{if(!cur)return;if(document.hidden){if(due)sync();return}if(day!==new Date().toDateString())LD.go(cur);check();sync()});
+/* private syncing: one locked file per page in the person's own private repo. Each record keeps b, the text both sides last agreed on */
+let running=false,again=false,due=0,tick=0,shas={},sy={at:0,er:''};
+const soon=()=>{clearTimeout(due);due=setTimeout(()=>{due=0;sync()},4000)};
+const isO=x=>x&&typeof x==='object'&&!Array.isArray(x),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const m3=(b,m,t,mine)=>{if(same(m,t)||same(t,b))return m;if(same(m,b))return t;if(isO(m)&&isO(t)){const o={};for(const k of new Set([...Object.keys(t),...Object.keys(m)])){const v=m3(isO(b)?b[k]:undefined,m[k],t[k],mine);if(v!==undefined)o[k]=v}return o}return mine?m:t};
+const merge=(r,[tj,ta])=>{if(!r)return{j:tj,a:ta,b:tj};if(r.j===tj)return{...r,b:tj};if(r.j===r.b)return{j:tj,a:ta,b:tj};if(tj===r.b)return r;
+ if(r.j==null||tj==null)return r.a>=ta?r:{j:tj,a:ta,b:tj};return{j:JSON.stringify(m3(r.b!=null?JSON.parse(r.b):undefined,JSON.parse(r.j),JSON.parse(tj),r.a>=ta)),a:Math.max(r.a,ta),b:tj}};
+const gh=async(path,o={})=>{const r=await fetch('https://api.github.com/repos/'+pack.repo+'/contents'+(path?'/'+path:''),{cache:'no-store',...o,headers:{Authorization:'Bearer '+await kv.get('key'),Accept:'application/vnd.github+json',...o.headers}});if(!r.ok&&r.status!==404)throw Object.assign(Error('sync'),{status:r.status});return r};
+const ls=async p=>{const r=await gh(p);if(r.status!==404)return r.json();return[]},raw=async p=>{const r=await gh(p,{headers:{Accept:'application/vnd.github.raw+json'}});if(!r.ok)throw Error('missing');return new Uint8Array(await r.arrayBuffer())};
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(s)};
+const up=async(p,u,sha)=>{const r=await gh(p,{method:'PUT',body:JSON.stringify({message:'sync',content:b64(u),...(sha?{sha}:{})})});if(!r.ok)throw Error('save');return(await r.json()).content.sha};
+async function syncPage(pg,sha,k){if(sha&&shas[pg]!==sha){const got=JSON.parse(await unzip(await unlk(k,await raw(pg+'.bin')))),ch=[];
+  for(const p in got){const id=pg+'|'+p,o=mem.get(id),n=merge(o,got[p]);if(o&&n.j===o.j&&n.b===o.b)continue;mem.set(id,n);ch.push([id,n,!o||o.j!==n.j])}
+  if(ch.length){await put(ch);tabs?.postMessage(ch.map(c=>c[0]));ch.forEach(([id,,v])=>v&&tell(pg,id.slice(pg.length+1)))}shas[pg]=sha}
+ const mine=[...mem].filter(([id])=>id.startsWith(pg+'|'));if(!mine.length||sha&&mine.every(([,v])=>v.j===v.b))return;
+ const out={};mine.forEach(([id,v])=>out[id.slice(pg.length+1)]=[v.j,v.a]);shas[pg]=await up(pg+'.bin',await lock(k,await zip(JSON.stringify(out))),sha);
+ const ok=[];mine.forEach(([id,v])=>{const n={...mem.get(id),b:v.j};mem.set(id,n);ok.push([id,n])});await put(ok)}
+async function syncPics(sha,k){const had=new Set(await kv.get('pics')||[]),here=new Map(await all('photos'));if(sha===shas.photos&&here.size===had.size&&[...here.keys()].every(x=>had.has(x)))return;
+ const far=new Map((sha?await ls('photos'):[]).map(f=>[f.name.replace(/\.bin$/,''),f.sha]));let moved=false;
+ for(const[id,b]of here)if(!far.has(id)){if(had.has(id)){await tx('photos','readwrite',t=>{t.objectStore('photos').delete(id)});pics.delete(id);moved=true}else{const t=new TextEncoder().encode((b.type||'image/jpeg').padEnd(32)),u=new Uint8Array(await b.arrayBuffer()),o=new Uint8Array(32+u.length);o.set(t);o.set(u,32);await up('photos/'+id+'.bin',await lock(k,o));had.add(id)}}
+ for(const[id,s]of far)if(!here.has(id)){if(had.has(id))await gh('photos/'+id+'.bin',{method:'DELETE',body:JSON.stringify({message:'sync',sha:s})});else{const o=new Uint8Array(await unlk(k,await raw('photos/'+id+'.bin'))),b=new Blob([o.slice(32)],{type:new TextDecoder().decode(o.slice(0,32)).trim()});await tx('photos','readwrite',t=>{t.objectStore('photos').put(b,id)});pics.set(id,URL.createObjectURL(b));moved=true}}
+ await kv.set('pics',[...new Set((await all('photos')).map(x=>x[0]))]);shas.photos=sha;if(moved)tell('health','*')}
+async function sync(tries=0){if(!pack||!pack.repo||!(await kv.get('key')))return syncUI();if(running&&!tries){again=true;return}running=true;clearTimeout(due);due=0;clearTimeout(tick);let retry=false;
+ try{const k=await keyOf(await kv.get('code')),top=new Map((await ls('')).map(f=>[f.name,f.sha]));for(const pg of Object.keys(names))await syncPage(pg,top.get(pg+'.bin'),k);await syncPics(top.get('photos'),k);sy={at:Date.now(),er:''}}
+ catch(e){if((e.status===409||e.status===422)&&tries<4)retry=true;else{console.warn('sync',e);const er=e.status===401||e.status===403?'Syncing stopped. Your sync key no longer works, so make a new one and paste it here.':'Not synced yet. Check your connection.';if(e.status===401&&sy.er!==er)toast('Syncing stopped. Tap to fix it.',LD.sheet);sy.er=er}}
+ if(retry){await new Promise(r=>setTimeout(r,500+Math.random()*1500));return sync(tries+1)}
+ running=false;syncUI();if(again){again=false;return sync()}tick=setTimeout(()=>{if(!document.hidden)sync()},20000)}
+async function syncUI(){const k=await kv.get('key');$('s-sync').hidden=!pack?.repo;$('s-kf').hidden=!!k&&!/key/.test(sy.er);$('s-sy').textContent=!k?'Off. What you log stays on this device.':sy.er||(sy.at?'On. Last synced '+new Date(sy.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'.':'Syncing…')}
+$('s-kgo').onclick=async()=>{const v=$('s-key').value.trim();if(!/^(github_pat_|ghp_)\w{20,}$/.test(v)){$('s-m').textContent='That does not look like a sync key. It starts with github_pat_.';return}
+ const old=await kv.get('key');$('s-m').textContent='Checking…';await kv.set('key',v);try{const r=await fetch('https://api.github.com/repos/'+pack.repo,{cache:'no-store',headers:{Authorization:'Bearer '+v}});if(!r.ok)throw 0;$('s-key').value='';$('s-m').textContent='Syncing is on.';shas={};sync()}catch{await kv.set('key',old);$('s-m').textContent='That key cannot open your sync storage. Check that it has access to it.'}};
+/* backup */
+$('s-x').onclick=()=>$('set').close();
+$('s-code').onclick=async()=>{const c=await full();$('s-m').textContent=await copyCode(c)?'Code copied.':c};
+$('s-back').onclick=async()=>{const photos={};for(const[k,b]of await all('photos')){const u=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));photos[k]=[b.type,btoa(s)]}
+ const name='life-backup-'+new Date().toLocaleDateString('en-CA')+'.json',f=new File([JSON.stringify({life:1,at:Date.now(),docs:[...mem].filter(([,v])=>v.j!=null).map(([k,v])=>[k,v.j]),photos})],name,{type:'application/json'});
+ const done=()=>{kv.set('backup',Date.now());$('s-m').textContent='Backup saved.'};
+ if(ios&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});done()}catch(e){if(e.name!=='AbortError')$('s-m').textContent='The backup did not save. Tap the button again.'}}
+ else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();done()}};
+$('s-rest').onclick=()=>{const b=$('s-rest');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Replace what is here with a backup?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Restore a backup'},5000);return}$('s-file').click()};
+$('s-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const d=JSON.parse(await f.text());if(d.life!==1||!Array.isArray(d.docs)||!d.docs.every(x=>typeof x[0]==='string'&&typeof x[1]==='string'))throw 0;const ph=Object.entries(d.photos||{}).map(([k,[t,b]])=>[k,new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:t})]);
+ await tx(['docs','photos'],'readwrite',t=>{const s=t.objectStore('docs'),p=t.objectStore('photos');const now=Date.now(),inB=new Map(d.docs);for(const k of new Set([...mem.keys(),...inB.keys()]))s.put({...mem.get(k),j:inB.get(k)??null,a:now},k);p.clear();ph.forEach(([k,b])=>p.put(b,k))});location.reload()}catch{$('s-m').textContent='That file is not a Life backup. Nothing was changed.'}};
+boot().catch(e=>{console.error(e);gate('Could not open your saved data','<p>Close the app and open it again.</p>')});
+</script></body></html>
